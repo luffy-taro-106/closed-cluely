@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('overlay', {
   openMicrophoneSettings: () => invoke('microphone-settings'),
   // Fire-and-forget 100 ms audio frames (16 kHz mono Float32Array).
   audioFrame: (source, samples) => ipcRenderer.send('overlay:audio', source, samples),
+  windowDrag: phase => ipcRenderer.send('overlay:window-drag', phase),
   filePaths: files => Array.from(files || [], file => { try { return webUtils.getPathForFile(file); } catch { return ''; } }).filter(Boolean),
   openScreenSettings: () => invoke('screen-settings'),
   clear: () => invoke('clear'),

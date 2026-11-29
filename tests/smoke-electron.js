@@ -61,6 +61,19 @@ exports.run = async runtime => {
       assert.equal(await js(`getComputedStyle(document.querySelector('.context-notes-label textarea')).resize`), 'vertical');
       assert.equal(win.isResizable(), true, 'Keep native window resizing enabled');
     });
+    await test('the title bar moves the window without a native drag region', async () => {
+      assert.equal(await js(`getComputedStyle(document.querySelector('.titlebar')).webkitAppRegion || 'none'`), 'none', 'drag regions do not work in a non-activating panel');
+      assert.equal(await js('!!document.getElementById("dragHandle")'), true);
+      const before = win.getPosition();
+      await js(`(() => { const bar = document.querySelector('.titlebar'); bar.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 7, bubbles: true })); return document.body.classList.contains('dragging-window'); })()`);
+      await delay(120);
+      assert.deepEqual(win.getPosition(), before, 'the window stays put until the pointer moves');
+      await js(`document.querySelector('.titlebar').dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerId: 7, bubbles: true }))`);
+      assert.equal(await js('document.body.classList.contains("dragging-window")'), false);
+      // Buttons in the title bar keep working and never start a drag.
+      await js(`document.getElementById('compactButton').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 8, bubbles: true }))`);
+      assert.equal(await js('document.body.classList.contains("dragging-window")'), false);
+    });
     await test('answer equations render alongside Markdown, currency and code', async () => {
       const answer = [
         '**Result:** 88.9%, with \\(P = \\frac{8}{9}\\) approximately.',
