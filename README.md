@@ -10,6 +10,7 @@ Closed Cluely is built from OpenCluely Overlay 2.5.1. It keeps every OpenCluely 
 - **One audio input.** The system default microphone is used, so it hears the other person in the room or through your speakers. You can instead pick any input, such as BlackHole to capture a call directly, or Windows system audio.
 - **Speech-to-text of your choice.**
   - **On-device, offline:** NVIDIA Parakeet TDT v2/v3, OpenAI Whisper (turbo, small, base, tiny) and Moonshine, through sherpa-onnx. Models download from inside the app.
+  - **Recommended: NVIDIA Parakeet TDT 0.6B v2** for English meetings. It is the fastest and most accurate choice we tested. On an Apple Silicon Mac it returned 4–17 s clips in 0.1–0.4 s, while OpenAI whisper-1 took 1.7–2.4 s for the same words. It is free, works offline, and the audio never leaves your computer. For other languages, use Parakeet v3 (European languages), Whisper large-v3 turbo, or Groq Whisper large-v3 turbo.
   - **Cloud:** OpenAI (GPT Transcribe, GPT-4o Transcribe, Whisper), Groq (Whisper large-v3 / turbo), Deepgram (Nova-3), ElevenLabs (Scribe v2/v3) and AssemblyAI (Universal-3 Pro). Any provider model ID can also be entered as a custom model.
 - **Context for every chat.** Each **New chat** opens a box for notes and files: PDF, PowerPoint (with speaker notes), Word, text, Markdown, CSV or HTML. Text is extracted on your computer and sent with every question in that chat, together with its transcript. Each chat keeps its own context and transcript, and reopening a previous chat brings them back. The 📄 button edits the current chat's context.
 - **AI providers.** As in OpenCluely: Claude API key, Gemini, OpenAI API key, ChatGPT account, Codex account and Claude account. Each has its own model and reasoning-effort controls.
@@ -34,7 +35,7 @@ Always check your meeting app's sharing preview.
 ## Quick start (Mac)
 
 1. [Install or build Closed Cluely](docs/MACOS.md#install-from-source), then open it. In **Settings**, connect an AI provider.
-2. In **Recording settings**, choose a speech-to-text provider or download an on-device model. Use the default microphone for in-room audio. For a call with headphones, [route the meeting audio through BlackHole](docs/MACOS.md#meeting-audio-with-headphones).
+2. In **Recording settings**, choose **On this device · NVIDIA Parakeet TDT 0.6B v2** as the model, click **Download** next to it (about 460 MB, once), then save. Any other provider or model also works. Use the default microphone for in-room audio. For a call with headphones, [route the meeting audio through BlackHole](docs/MACOS.md#meeting-audio-with-headphones).
 3. Click **＋ New chat** and add notes or files for the meeting, or skip.
 4. When the other person starts talking, press **Start** (⌘⌥L). Press **Stop** when they finish. macOS asks for Microphone permission the first time.
 
