@@ -61,6 +61,23 @@ exports.run = async runtime => {
       assert.equal(await js(`getComputedStyle(document.querySelector('.context-notes-label textarea')).resize`), 'vertical');
       assert.equal(win.isResizable(), true, 'Keep native window resizing enabled');
     });
+    await test('the title bar moves the window without a native drag region', async () => {
+      assert.equal(await js(`getComputedStyle(document.querySelector('.titlebar')).webkitAppRegion || 'none'`), 'none', 'drag regions do not work in a non-activating panel');
+      assert.equal(await js('!!document.getElementById("dragHandle")'), true);
+      const before = win.getPosition(), cursor = require('electron').screen.getCursorScreenPoint();
+      await js(`(() => { const bar = document.querySelector('.titlebar'); bar.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 7, bubbles: true })); return document.body.classList.contains('dragging-window'); })()`);
+      await delay(120);
+      // The window follows the real cursor, which may be moving while the test runs.
+      const moved = require('electron').screen.getCursorScreenPoint(), after = win.getPosition();
+      await js(`document.querySelector('.titlebar').dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerId: 7, bubbles: true }))`);
+      if (moved.x === cursor.x && moved.y === cursor.y) assert.deepEqual(after, before, 'the window stays put until the pointer moves');
+      else assert.ok(Math.abs(after[0] - before[0] - (moved.x - cursor.x)) < 60 && Math.abs(after[1] - before[1] - (moved.y - cursor.y)) < 60, 'the window follows the pointer');
+      win.setPosition(before[0], before[1]);
+      assert.equal(await js('document.body.classList.contains("dragging-window")'), false);
+      // Buttons in the title bar keep working and never start a drag.
+      await js(`document.getElementById('compactButton').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 8, bubbles: true }))`);
+      assert.equal(await js('document.body.classList.contains("dragging-window")'), false);
+    });
     await test('answer equations render alongside Markdown, currency and code', async () => {
       const answer = [
         '**Result:** 88.9%, with \\(P = \\frac{8}{9}\\) approximately.',
@@ -868,6 +885,7 @@ exports.run = async runtime => {
       assert.ok(await js('document.getElementById("lsProvider").options.length') >= 6);
       assert.equal(await js('document.getElementById("lsThem").options[0].textContent'), 'System default microphone');
       await js('document.getElementById("lsProvider").value = "local"; document.getElementById("lsProvider").dispatchEvent(new Event("change"))');
+      assert.equal(await js('document.getElementById("lsModel").value'), 'local:parakeet-tdt-v2');
       assert.match(await js('document.getElementById("lsLocal").textContent'), /Parakeet[\s\S]*Whisper[\s\S]*Moonshine/);
       await js('document.getElementById("closeListen").click()');
       runtime.setSttFunction(null);

@@ -40,6 +40,8 @@ let screenshotRestore = true;
 let launchHidden = false;
 let interruptedWork, initializationComplete = false;
 let localStt, listener, sttKeys = {}, meetingContext = { notes: '', files: [] }, autoAnswerPending = null, recordingGeneration = 0, listenSettingsBusy = false;
+let windowDragTimer = null;
+function stopWindowDrag() { clearInterval(windowDragTimer); windowDragTimer = null; }
 const sherpa = loadSherpa();
 let chatgpt, loadedChatGPTProfile = null, chatgptSessionEpoch = 0, pendingAsk = null;
 let codex, codexEpoch = 0;
@@ -1028,6 +1030,21 @@ function registerIPC() {
   });
   handle('context-clear', () => { meetingContext = { notes: '', files: [] }; persistMeetingContext(); syncState(); return currentState(); });
   handle('microphone-settings', async () => { if (platform.mac) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'); return true; });
+  // Move the window by dragging the title bar. Chromium drag regions are
+  // unreliable in a non-activating panel, so follow the pointer from here.
+  ipcMain.on('overlay:window-drag', (event, phase) => {
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
+    stopWindowDrag();
+    if (phase !== 'start') return;
+    const start = screen.getCursorScreenPoint(), [x, y] = win.getPosition(), began = Date.now();
+    windowDragTimer = setInterval(() => {
+      if (!win || win.isDestroyed() || Date.now() - began > 120000) { stopWindowDrag(); return; }
+      const point = screen.getCursorScreenPoint();
+      const next = [Math.round(x + point.x - start.x), Math.round(y + point.y - start.y)];
+      const [cx, cy] = win.getPosition();
+      if (next[0] !== cx || next[1] !== cy) win.setPosition(next[0], next[1]);
+    }, 16);
+  });
   ipcMain.on('overlay:audio', (event, source, samples) => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     if ((source !== 'me' && source !== 'them') || !(samples instanceof Float32Array) || samples.length > 16000) return;

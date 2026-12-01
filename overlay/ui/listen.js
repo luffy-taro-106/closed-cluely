@@ -124,14 +124,26 @@
       : `The microphone hears the other person in the room or through your speakers.${loopback ? ` To capture a call directly, choose ${loopback} and route the call's sound to it with a Multi-Output Device (Audio MIDI Setup).` : ''}`;
   }
   async function refreshDevices() { devices = await audio.inputDevices(); if ($('listenDialog').open) fillDevices(); }
+  // One list of every speech model, grouped by provider. Picking a model from
+  // another provider switches the provider too.
+  const modelValue = (provider, id) => `${provider}:${id}`;
+  const providerLabel = provider => (state.stt.providers.find(item => item.id === provider)?.name || provider).replace(/\s*\(.*\)$/, '');
   function fillModels(provider, current) {
-    const list = sttModels(provider);
-    const options = list.map(model => new Option(model.name, model.id));
-    if (provider !== 'local') options.push(new Option('Custom model ID…', '__custom__'));
+    const options = state.stt.providers.flatMap(({ id }) => sttModels(id).map(model => new Option(`${providerLabel(id)} · ${model.name}`, modelValue(id, model.id))));
+    if (provider !== 'local') options.push(new Option(`Custom ${providerLabel(provider)} model ID…`, '__custom__'));
     $('lsModel').replaceChildren(...options);
+    const list = sttModels(provider);
     const known = list.some(model => model.id === current);
-    $('lsModel').value = known ? current : provider === 'local' ? list[0]?.id || '' : '__custom__';
+    $('lsModel').value = known ? modelValue(provider, current) : provider === 'local' ? (list[0] ? modelValue('local', list[0].id) : '') : '__custom__';
     $('lsCustomModel').value = known || provider === 'local' ? '' : current || '';
+    updateProviderFields();
+  }
+  function modelChanged() {
+    const value = $('lsModel').value;
+    if (value !== '__custom__') {
+      const provider = value.slice(0, value.indexOf(':'));
+      if (provider && provider !== $('lsProvider').value) { $('lsProvider').value = provider; fillModels(provider, value.slice(provider.length + 1)); window.overlaySelects?.refresh(); return; }
+    }
     updateProviderFields();
   }
   function updateProviderFields() {
@@ -181,7 +193,7 @@
   $('listenSettingsButton').addEventListener('click', openListenSettings);
   $('closeListen').addEventListener('click', () => { $('lsKey').value = ''; $('listenDialog').close(); });
   $('lsProvider').addEventListener('change', () => fillModels($('lsProvider').value, state.settings.sttModels[$('lsProvider').value]));
-  $('lsModel').addEventListener('change', updateProviderFields);
+  $('lsModel').addEventListener('change', modelChanged);
   $('lsRefreshDevices').addEventListener('click', guard(refreshDevices));
   $('lsMicSettings').addEventListener('click', guard(() => call('openMicrophoneSettings')));
   $('lsRemoveKey').addEventListener('click', guard(async () => { applyState(await call('listenSave', { sttProvider: $('lsProvider').value, removeSttKey: true })); updateProviderFields(); notify('Speech-to-text key removed.'); }));
@@ -189,7 +201,7 @@
     event.preventDefault();
     $('listenError').hidden = true;
     const provider = $('lsProvider').value;
-    const model = $('lsModel').value === '__custom__' ? $('lsCustomModel').value.trim() : $('lsModel').value;
+    const model = $('lsModel').value === '__custom__' ? $('lsCustomModel').value.trim() : $('lsModel').value.slice(provider.length + 1);
     const input = listening() || state.listening?.pending ? { autoAnswer: $('lsAutoAnswer').checked } : {
       autoAnswer: $('lsAutoAnswer').checked, themDevice: $('lsThem').value, sttProvider: provider, ...(model ? { sttModels: { [provider]: model } } : {}),
       sttLanguage: $('lsLanguage').value.trim(),

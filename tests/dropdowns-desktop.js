@@ -55,6 +55,36 @@ exports.run = async ({ runtime, js, until, test }) => {
       assert.equal(await js('document.getElementById("quickModel-picker").disabled'), true);
       await js('document.getElementById("quickModel").disabled=false;window.overlaySelects.refresh();window.overlaySelects.close()');
     });
+    await test('one speech model list covers every provider and scrolls with the mouse wheel', async () => {
+      await click('#listenSettingsButton');
+      await until(async () => await js('document.getElementById("listenDialog").open'));
+      const labels = await js('[...document.getElementById("lsModel").options].map(option=>option.textContent)');
+      assert.ok(labels.some(text => /^On this device · NVIDIA Parakeet TDT 0\.6B v2/.test(text)), 'Parakeet v2 is listed whatever the provider');
+      assert.ok(labels.some(text => /^Groq · Whisper large-v3 turbo/.test(text)), 'Groq Whisper turbo is listed whatever the provider');
+      // With the picker mid-window the list has less than its 300 px maximum,
+      // as in normal use. Re-measuring the list on its own scroll used to clamp
+      // it, so the last models could never be reached.
+      await js('(()=>{const dialog=document.getElementById("listenDialog"),button=document.getElementById("lsModel-picker");dialog.scrollTop+=button.getBoundingClientRect().top-innerHeight/2})()');
+      await click('#lsModel-picker');
+      await until(async () => await js('document.getElementById("lsModel-picker").getAttribute("aria-expanded")==="true"'));
+      const listHeight = await js('document.querySelector(".overlay-select-list").clientHeight');
+      assert.ok(listHeight < 260, `list height ${listHeight}`);
+      await js('document.querySelector(".overlay-select-list").scrollTop=0');
+      const point = await js('(()=>{const rect=document.querySelector(".overlay-select-list").getBoundingClientRect();return {x:Math.round(rect.left+rect.width/2),y:Math.round(rect.top+Math.min(40,rect.height/2))}})()');
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...point });
+      const atBottom = 'document.querySelector(".overlay-select-list").scrollTop+document.querySelector(".overlay-select-list").clientHeight>=document.querySelector(".overlay-select-list").scrollHeight-2';
+      await until(async () => {
+        win.webContents.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: 0, deltaY: -240, canScroll: true });
+        return await js(atBottom);
+      });
+      await new Promise(resolve => setTimeout(resolve, 300));
+      assert.equal(await js(atBottom), true, 'the list stays scrolled to its last model');
+      // Choosing another provider's model switches the provider.
+      const groq = await js('[...document.getElementById("lsModel").options].findIndex(option=>option.value==="groq:whisper-large-v3-turbo")');
+      await click(`#lsModel-picker-option-${groq}`);
+      await until(async () => await js('document.getElementById("lsProvider").value==="groq"&&document.getElementById("lsModel").value==="groq:whisper-large-v3-turbo"'));
+      await click('#closeListen');
+    });
   } finally {
     await js('window.overlaySelects.close();for(const dialog of document.querySelectorAll("dialog[open]"))dialog.close()');
     await runtime.saveSettings(original);

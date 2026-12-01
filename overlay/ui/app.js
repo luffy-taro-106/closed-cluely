@@ -663,6 +663,21 @@ document.addEventListener('dragenter', event => { if ([...event.dataTransfer.typ
 document.addEventListener('dragover', event => { event.preventDefault(); });
 document.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dropZone').hidden = true; });
 document.addEventListener('drop', guard(async event => { event.preventDefault(); if ($('contextDialog').open) return; dragDepth = 0; $('dropZone').hidden = true; await loadAttachments(limit => attachFiles([...event.dataTransfer.files], limit)); }));
+// Drag the title bar (anywhere but its buttons) to move the window.
+(() => {
+  const bar = document.querySelector('.titlebar');
+  let dragging = null;
+  const end = () => { if (dragging === null) return; dragging = null; document.body.classList.remove('dragging-window'); api.windowDrag('end'); };
+  bar.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.target.closest('button, select, input, a')) return;
+    event.preventDefault();
+    dragging = event.pointerId;
+    try { bar.setPointerCapture(event.pointerId); } catch { /* Only a real pointer can be captured. */ }
+    document.body.classList.add('dragging-window'); api.windowDrag('start');
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.addEventListener(type, end);
+  window.addEventListener('blur', end);
+})();
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && !document.querySelector('dialog[open]')) void call('hide').catch(error => notify(error.message)); });
 window.addEventListener('error', () => notify('A display error occurred. Reopen the overlay from the tray.'));
 window.addEventListener('unhandledrejection', () => notify('An action could not finish. Please try again.'));

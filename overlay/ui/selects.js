@@ -23,6 +23,7 @@
     clearTimeout(typedTimer); typed = '';
   }
   function place(current) {
+    const scrollTop = current.menu.scrollTop;
     const rect = current.button.getBoundingClientRect();
     const menu = current.menu;
     const width = Math.min(Math.max(rect.width, 180), innerWidth - 16);
@@ -35,6 +36,7 @@
     menu.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
     const available = top >= rect.bottom ? innerHeight - top - 8 : rect.top - 12;
     menu.style.maxHeight = `${Math.max(60, Math.min(300, available))}px`;
+    menu.scrollTop = scrollTop;
   }
   function highlight(current, index, scroll = false) {
     current.index = index;
@@ -88,6 +90,7 @@
     current.menu = menu; current.rows = []; current.index = -1; opened = current;
     current.button.setAttribute('aria-controls', menu.id); current.button.setAttribute('aria-expanded', 'true');
     menu.showPopover(); renderMenu(current);
+    current.menu.children[current.index]?.scrollIntoView({ block: 'nearest' });
     current.signature = signature(current.select);
   }
   const signature = select => JSON.stringify([select.value, select.disabled, select.hidden, optionRows(select)]);
@@ -153,7 +156,9 @@
     if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); }
     else if (event.key === 'Tab') close();
   }, true);
-  document.addEventListener('scroll', () => { if (opened) place(opened); }, true);
+  // Reposition when the page scrolls, but not when the list itself scrolls:
+  // re-measuring it resets its scroll position.
+  document.addEventListener('scroll', event => { if (opened && !opened.menu.contains(event.target)) place(opened); }, true);
   addEventListener('resize', () => { if (opened) place(opened); });
   addEventListener('blur', close);
   new MutationObserver(records => {
