@@ -15,12 +15,9 @@ const DEFAULTS = Object.freeze({
   theme: 'dark', opacity: 0.98, codeOpacity: 1, launchAtLogin: false, rememberHistory: true, hideFromCapture: true,
   bounds: null, compact: false,
   // Listening
-  listenMode: 'auto', sttProvider: 'local', sttModels: { ...STT_DEFAULT_MODELS }, sttLanguage: '',
+  listenMode: 'manual', sttProvider: 'local', sttModels: { ...STT_DEFAULT_MODELS }, sttLanguage: '',
   vadEngine: 'silero', vadThreshold: 0.5, endSilenceMs: 700,
-  // Live listening: the laptop's audio ("them") and the microphone ("me") run
-  // continuously; an answer follows once the other side pauses answerPauseMs.
-  liveListening: true, answerPauseMs: 1200,
-  captureMe: true, captureThem: true, micDevice: '', themDevice: '', autoAnswer: true, showTranscript: true
+  captureMe: false, captureThem: true, micDevice: '', themDevice: '', autoAnswer: true, showTranscript: true
 });
 const LISTEN_MODES = ['manual', 'auto'];
 const VAD_ENGINES = ['silero', 'ten', 'energy'];
@@ -29,9 +26,6 @@ function validateSettings(input, current = DEFAULTS) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid settings.');
   const next = { ...DEFAULTS, ...current, models: { ...DEFAULTS.models, ...current.models }, reasoningEfforts: { ...current.reasoningEfforts }, sttModels: { ...DEFAULTS.sttModels, ...current.sttModels } };
   delete next.protectFromQuit;
-  // Settings saved before live listening (1.1) recorded one input; turn the
-  // microphone lane on once for them.
-  if (current !== DEFAULTS && !('liveListening' in current)) { next.captureMe = true; next.listenMode = 'auto'; }
   if ('theme' in input) {
     if (!['dark', 'light'].includes(input.theme)) throw new Error('Choose dark or light appearance.');
     next.theme = input.theme;
@@ -97,17 +91,13 @@ function validateSettings(input, current = DEFAULTS) {
     if (!Number.isInteger(input.endSilenceMs) || input.endSilenceMs < 300 || input.endSilenceMs > 3000) throw new Error('End-of-turn pause must be between 0.3 and 3 seconds.');
     next.endSilenceMs = input.endSilenceMs;
   }
-  if ('answerPauseMs' in input) {
-    if (!Number.isInteger(input.answerPauseMs) || input.answerPauseMs < 500 || input.answerPauseMs > 4000) throw new Error('The pause before answering must be between 0.5 and 4 seconds.');
-    next.answerPauseMs = input.answerPauseMs;
-  }
   for (const key of ['micDevice', 'themDevice']) {
     if (key in input) {
       if (typeof input[key] !== 'string' || input[key].length > 300) throw new Error('Choose a valid audio device.');
       next[key] = input[key];
     }
   }
-  for (const key of ['launchAtLogin', 'rememberHistory', 'compact', 'hideFromCapture', 'captureMe', 'captureThem', 'autoAnswer', 'showTranscript', 'liveListening']) {
+  for (const key of ['launchAtLogin', 'rememberHistory', 'compact', 'hideFromCapture', 'captureMe', 'captureThem', 'autoAnswer', 'showTranscript']) {
     if (key in input) {
       if (typeof input[key] !== 'boolean') throw new Error('Invalid preference.');
       next[key] = input[key];
@@ -169,13 +159,13 @@ function clampBounds(saved, workArea, compact = false) {
   };
 }
 
-function boundedContext(history, current, imageLookup, { maxPairs = 8 } = {}) {
+function boundedContext(history, current, imageLookup) {
   const pairs = [];
   let chars = current.text.length;
   const currentImages = imageIds(current).map(imageLookup).filter(Boolean);
   let count = currentImages.length;
   let bytes = currentImages.reduce((sum, image) => sum + Buffer.byteLength(image.data || '', 'base64'), 0);
-  for (let i = history.length - 2; i >= 0 && pairs.length < maxPairs; i -= 2) {
+  for (let i = history.length - 2; i >= 0 && pairs.length < 8; i -= 2) {
     const user = history[i], answer = history[i + 1];
     if (user?.role !== 'user' || answer?.role !== 'assistant') continue;
     if (chars + user.text.length + answer.text.length > 48000) break;
@@ -195,10 +185,8 @@ function boundedContext(history, current, imageLookup, { maxPairs = 8 } = {}) {
 }
 
 function diskHistory(history) {
-  return history.slice(-40).map(({ id, role, text, imageName, imageNames, model, provider, createdAt, transcriptThrough }) => ({ id, role, text, imageName, model, provider, createdAt,
-    ...(Array.isArray(imageNames) ? { imageNames: imageNames.slice(0, MAX_IMAGES) } : {}),
-    // Last transcript line a live answer covered, so a reopened chat resumes there.
-    ...(Number.isSafeInteger(transcriptThrough) && transcriptThrough > 0 ? { transcriptThrough } : {}) }));
+  return history.slice(-40).map(({ id, role, text, imageName, imageNames, model, provider, createdAt }) => ({ id, role, text, imageName, model, provider, createdAt,
+    ...(Array.isArray(imageNames) ? { imageNames: imageNames.slice(0, MAX_IMAGES) } : {}) }));
 }
 
 function validateHistory(value) {
