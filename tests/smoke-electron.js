@@ -5,9 +5,6 @@ const path = require('node:path');
 const { BrowserWindow, nativeImage, desktopCapturer, screen, safeStorage, systemPreferences, dialog, clipboard, ClipboardItem, globalShortcut } = require('electron');
 const { Store } = require('../overlay/storage');
 const { setTimeout: delay } = require('node:timers/promises');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
-const runFile = promisify(execFile);
 
 async function until(predicate, timeoutMs = 8000) {
   const started = Date.now();
@@ -117,6 +114,65 @@ exports.run = async runtime => {
         math: 6, blocks: 2, stacked: true, bold: 'Result:', price: true,
         code: ['\\frac{a}{b}', '\\frac{a}{b}'], links: 0
       });
+    });
+    await test('Shift+Up and Shift+Down smoothly scroll the focused conversation', async () => {
+      runtime.showOverlay(false);
+      try {
+        const result = await js(`(async () => {
+          const view = createMessage('assistant', Array.from({ length: 80 }, (_, i) => 'Example line ' + i).join('\\n'), { streaming: true });
+          const bounds = content.scrollTop;
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          const settled = () => new Promise(resolve => content.addEventListener('scrollend', () => resolve(content.scrollTop), { once: true }));
+          const press = (target, key, shiftKey = true, repeat = false) => {
+            const event = new KeyboardEvent('keydown', { key, shiftKey, repeat, bubbles: true, cancelable: true });
+            target.dispatchEvent(event);
+            return event.defaultPrevented;
+          };
+          try {
+            question.focus();
+            content.scrollTop = content.scrollHeight;
+            await frame(); await frame();
+            const bottom = content.scrollTop;
+            const upDone = settled();
+            const upHandled = press(question, 'ArrowUp');
+            const upStart = content.scrollTop;
+            const intermediate = [];
+            const track = () => intermediate.push(content.scrollTop);
+            content.addEventListener('scroll', track);
+            // Streaming content must not pull the reader back down mid-glide.
+            await frame();
+            scrollToLatest();
+            const afterUp = await upDone;
+            content.removeEventListener('scroll', track);
+            const downDone = settled();
+            const downHandled = press(question, 'ArrowDown');
+            const afterDown = await downDone;
+            const repeatDone = settled();
+            press(question, 'ArrowUp');
+            for (let count = 0; count < 6; count++) {
+              await new Promise(resolve => setTimeout(resolve, 25));
+              press(question, 'ArrowUp', true, true);
+            }
+            const afterRepeat = await repeatDone;
+            const plainHandled = press(question, 'ArrowUp', false);
+            const dialog = document.getElementById('contextDialog');
+            dialog.showModal();
+            const modalHandled = press(document.getElementById('contextNotes'), 'ArrowUp');
+            dialog.close();
+            return { upHandled, downHandled, plainHandled, modalHandled, bottom, upStart, afterUp, intermediate, afterDown, afterRepeat, afterModal: content.scrollTop };
+          } finally { view.card.remove(); content.scrollTop = bounds; }
+        })()`);
+        assert.equal(result.upHandled, true);
+        assert.equal(result.downHandled, true);
+        assert.equal(result.upStart, result.bottom);
+        assert.equal(result.afterUp, result.bottom - 96);
+        assert.ok(result.intermediate.some(top => top > result.afterUp && top < result.bottom));
+        assert.equal(result.afterDown, result.bottom);
+        assert.ok(result.afterRepeat < result.afterUp);
+        assert.equal(result.plainHandled, false);
+        assert.equal(result.modalHandled, false);
+        assert.equal(result.afterModal, result.afterRepeat);
+      } finally { runtime.hideOverlay(); }
     });
     await test('native topmost, close-to-tray, click-through and compact restoration', async () => {
       assert.equal(win.isAlwaysOnTop(),true);
@@ -382,20 +438,29 @@ exports.run = async runtime => {
     const toast = async text => until(async () => (await js('document.getElementById("toast").textContent')).includes(text));
     const attachmentCount = () => js('document.querySelectorAll("#attachmentList .attachment").length');
     const clearComposer = async () => { await js('document.getElementById("removeImages").click();document.getElementById("question").value="";document.getElementById("question").dispatchEvent(new Event("input"))'); await until(async () => await attachmentCount() === 0); };
-    await test('F8 copies the screenshot to the clipboard only and F9 pastes it', async () => {
+    await test('F7 shows or hides, and F8 opens a screenshot preview in the composer', async () => {
+      const shortcuts = runtime.currentState().shortcuts;
+      assert.deepEqual(shortcuts.filter(item => ['F7', 'F8', 'F9'].includes(item.accelerator))
+        .map(item => [item.accelerator, item.label]), [
+        ['F7', 'Show / hide (F7)'], ['F8', 'Screenshot and attach (F8)'], ['F9', 'Listen (F9)']
+      ]);
       const originalSources = desktopCapturer.getSources;
       desktopCapturer.getSources = async () => screen.getAllDisplays().map(display => ({ display_id: String(display.id), thumbnail: nativeImage.createFromBuffer(imageBytes) }));
       runtime.setScreenPermissionFunction(() => 'granted');
       try {
-        await clearComposer(); await clipboard.clear();
-        await runtime.screenshotToClipboard();
-        await toast('Screenshot copied');
-        assert.equal(await attachmentCount(), 0, 'F8 must not attach anything');
-        const copied = (await clipboard.read())[0];
-        assert.ok(copied.types.includes('image/png'));
-        assert.equal(nativeImage.createFromBuffer(Buffer.from(await (await copied.getType('image/png')).arrayBuffer())).getSize().width, 256);
-        await runtime.pasteFromClipboard();
+        await clearComposer();
+        await clipboard.writeText('keep this');
+        runtime.hideOverlay();
+        runtime.runShortcut('F7');
+        assert.equal(win.isVisible(), true);
+        runtime.runShortcut('F7');
+        assert.equal(win.isVisible(), false);
+        const historyLength = runtime.getHistory().length;
+        await runtime.runShortcut('F8');
         await until(async () => await attachmentCount() === 1);
+        assert.equal(win.isVisible(), true);
+        assert.equal(await clipboard.readText(), 'keep this');
+        assert.equal(runtime.getHistory().length, historyLength, 'Previewing a screenshot must not send it');
       } finally {
         desktopCapturer.getSources = originalSources;
         runtime.setScreenPermissionFunction(() => systemPreferences.getMediaAccessStatus('screen'));
@@ -406,39 +471,11 @@ exports.run = async runtime => {
       runtime.setScreenPermissionFunction(() => 'denied');
       try {
         await clipboard.writeText('keep this');
-        await runtime.screenshotToClipboard();
+        await runtime.runShortcut('F8');
         await toast('Screen & System Audio Recording');
         assert.equal(await clipboard.readText(), 'keep this');
         assert.equal(await attachmentCount(), 0);
       } finally { runtime.setScreenPermissionFunction(() => systemPreferences.getMediaAccessStatus('screen')); }
-    });
-    await test('F9 pastes images and text, and never pastes a copied file as its icon', async () => {
-      await clearComposer();
-      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([imageBytes], { type: 'image/png' }) })]);
-      await runtime.pasteFromClipboard();
-      await until(async () => await attachmentCount() === 1);
-      await clearComposer();
-      await clipboard.writeText('pasted words');
-      await runtime.pasteFromClipboard();
-      await until(async () => await js('document.getElementById("question").value') === 'pasted words');
-      await clearComposer();
-      await clipboard.clear();
-      await runtime.pasteFromClipboard();
-      await toast('no text or image');
-      if (process.platform === 'darwin') {
-        const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'opencluely-paste-'));
-        const png = path.join(folder, 'copied.png'), other = path.join(folder, 'notes.txt');
-        fs.writeFileSync(png, imageBytes); fs.writeFileSync(other, 'not an image');
-        await runFile('osascript', ['-e', `set the clipboard to (POSIX file "${other}")`]);
-        await runtime.pasteFromClipboard();
-        await toast('has a file, not an image');
-        assert.equal(await attachmentCount(), 0);
-        await runFile('osascript', ['-e', `set the clipboard to (POSIX file "${png}")`]);
-        await runtime.pasteFromClipboard();
-        await until(async () => await attachmentCount() === 1);
-        fs.rmSync(folder, { recursive: true, force: true });
-      }
-      await clearComposer(); await clipboard.clear();
     });
     await test('all providers have model dropdowns, per-provider defaults, and a working custom model option', async () => {
       const initial = runtime.currentState().settings;
@@ -925,7 +962,7 @@ exports.run = async runtime => {
       assert.throws(() => runtime.changeConversation(), /Stop recording/);
       await runtime.stopListening();
     });
-    await test('Start button records the default microphone through the 16 kHz worklet, also while hidden', async () => {
+    await test('F9 starts and stops microphone recording through the 16 kHz worklet, also while hidden', async () => {
       runtime.setMicrophonePermissionFunction(async () => 'granted');
       const heard = [];
       runtime.setSttFunction(async ({ source, samples }) => { heard.push({ source, seconds: samples.length / 16000 }); return `sentence number ${heard.length} is here`; });
@@ -949,8 +986,10 @@ exports.run = async runtime => {
         };
         return true;
       })()`);
-      await js('document.getElementById("listenButton").click()');
+      runtime.hideOverlay();
+      runtime.runShortcut('F9');
       await until(() => runtime.currentState().listening.listening, 5000);
+      assert.equal(win.isVisible(), true, 'F9 shows the recording controls when starting from hidden');
       let requests = await js('window.__requests');
       assert.equal(requests.length, 1, 'exactly one input is opened');
       assert.equal(requests[0].deviceId?.exact, 'default');
@@ -960,8 +999,7 @@ exports.run = async runtime => {
       await delay(5000);
       assert.equal(win.isVisible(), false);
       assert.ok(runtime.currentState().listening.manualSeconds >= 4, 'audio keeps arriving while the overlay is hidden');
-      runtime.showOverlay(false);
-      await js('document.getElementById("listenButton").click()');
+      runtime.runShortcut('F9');
       await until(() => !runtime.currentState().listening.listening, 5000);
       await until(() => heard.length >= 2, 8000);
       // Every burst but the last (which Stop may cut short) is one ~1.2 s segment.

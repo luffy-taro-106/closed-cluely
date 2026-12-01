@@ -4,9 +4,9 @@
 
 Install Node.js 22.12 or newer and Xcode Command Line Tools. Run `xcode-select --install` if the command line tools are missing.
 
+On GitHub, use **Code** to copy the clone URL for the repository you want to build. Clone it, check out the version you want, and run these commands from the checkout.
+
 ```sh
-git clone https://github.com/luffy-taro-106/closed-cluely.git
-cd closed-cluely
 npm ci
 npm run pack:mac
 ```
@@ -25,6 +25,8 @@ Local builds use ad hoc signing or your local signing identity. If macOS blocks 
 | Screen & System Audio Recording | Screenshots only | The first screenshot |
 
 Both can be opened from **Recording settings** or **Settings**. In **System Settings → Privacy & Security**, check **Microphone** for recording and **Screen & System Audio Recording** for screenshots. If you need to add the installed app manually, choose `/Applications/Closed Cluely.app`. Restart it after changing screen recording permission.
+
+If the screen recording switch is already on after installing a new local build and capture still fails, quit Closed Cluely, remove its old entry from **Screen & System Audio Recording**, then add the current app from Applications and enable it. Reopen Closed Cluely and press **F8** to check for a screenshot preview in the question box.
 
 ## Meeting audio with headphones
 
@@ -62,4 +64,4 @@ Audio and image pixels are never saved.
 
 ## Shortcuts
 
-⌘⌥Space or F7 shows and hides the overlay, and ⌘⌥L starts or stops listening. ⌘⌥Return suggests a response, ⌘⌥I toggles click-through, ⌘⌥S or F6 takes a screenshot, and F8 / F9 copy a screenshot to the clipboard and paste it. Escape hides the overlay.
+**F7** and **⌘⌥Space** show or hide the overlay. **F8**, **F6**, and **⌘⌥S** attach a screenshot to the current question for review. **F9** and **⌘⌥L** start or stop recording. **⌘⌥Return** suggests a response, **⌘⌥I** toggles click-through, and **Escape** hides the overlay.
