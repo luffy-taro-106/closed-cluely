@@ -1,11 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, desktopCapturer, clipboard, ClipboardItem, nativeImage, dialog, safeStorage, session, powerMonitor, systemPreferences, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, screen, desktopCapturer, clipboard, nativeImage, dialog, safeStorage, session, powerMonitor, systemPreferences, shell, nativeTheme } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
-const { pathToFileURL, fileURLToPath } = require('node:url');
+const { pathToFileURL } = require('node:url');
 const { DEFAULTS, MAX_IMAGE_BYTES, MAX_IMAGES, imageIds, imageNames, validateSettings, validateQuestion, inspectImage, clampBounds, boundedContext, diskHistory, validateHistory } = require('./core');
 const { streamAnswer, validateApiKey, listProviderModels } = require('./providers');
 const { Store } = require('./storage');
@@ -48,7 +48,6 @@ let codex, codexEpoch = 0;
 let claude;
 let archivedChats = [];
 const images = new Map(), warnings = [], rendererRestarts = [], shortcuts = [];
-const MAX_CLIPBOARD_IMAGE_BYTES = 64 * 1024 * 1024;
 const draftImageIds = new Set();
 const html = path.join(__dirname, 'ui', 'index.html');
 let pageURL = pathToFileURL(html).href;
@@ -84,6 +83,9 @@ function canStartAtLogin() {
   return startupAvailable(app.isPackaged, platform.mac && app.isInApplicationsFolder(), !!process.env.PORTABLE_EXECUTABLE_DIR);
 }
 function screenPermission() { return screenPermissionFunction(); }
+function screenPermissionError() {
+  return new Error('Allow Closed Cluely in System Settings → Privacy & Security → Screen & System Audio Recording. If it is already enabled after an update, remove the old entry and add /Applications/Closed Cluely.app again. Then quit and reopen Closed Cluely.');
+}
 function currentState() {
   return {
     settings, history: diskHistory(history), passThrough, panelBehavior, busy: !!active || !!pendingAsk, captureBusy,
@@ -417,6 +419,10 @@ function hideOverlay() {
   syncState();
 }
 function toggleVisibility() { if (win?.isVisible()) hideOverlay(); else showOverlay(!platform.mac); }
+function toggleOverlayListening() {
+  showOverlay(false);
+  emit({ type: 'toggle-listen' });
+}
 function togglePassThrough() {
   passThrough = !passThrough;
   applyWindowMode(); syncState();
@@ -523,7 +529,7 @@ function updateTray() {
     { label: 'Click-through', type: 'checkbox', checked: passThrough, click: togglePassThrough },
     { label: 'Compact view', type: 'checkbox', checked: settings.compact, click: toggleCompact },
     { label: 'Settings', click: () => { showOverlay(true); emit({ type: 'open-settings' }); } },
-    { label: listener?.listening ? 'Stop listening' : 'Start listening', click: () => { showOverlay(false); emit({ type: 'toggle-listen' }); } },
+    { label: listener?.listening ? 'Stop listening' : 'Start listening', click: toggleOverlayListening },
     ...(platform.mac ? [{ label: 'Screen Recording permission…', click: () => { void openScreenSettings().catch(() => {}); } }] : []),
     { type: 'separator' },
     { label: 'Quit Closed Cluely', click: requestQuit }
@@ -559,7 +565,7 @@ function importImage(input) {
 }
 async function capture(displayId) {
   if (captureBusy) throw new Error('A screenshot is already in progress.');
-  if (['denied', 'restricted'].includes(screenPermission())) throw new Error('Allow Closed Cluely in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen the app. You can still upload or paste images.');
+  if (['denied', 'restricted'].includes(screenPermission())) throw screenPermissionError();
   if (displayId != null && (typeof displayId !== 'string' || !screen.getAllDisplays().some(display => String(display.id) === displayId))) throw new Error('That display is no longer connected.');
   captureBusy = true;
   screenshotRestore = true;
@@ -577,7 +583,7 @@ async function capture(displayId) {
         new Promise((_resolve, reject) => { captureTimer = setTimeout(() => reject(new Error('Screenshot timed out. Upload an image or try again.')), 10000); })
       ]);
     } finally { clearTimeout(captureTimer); }
-    if (platform.mac && screenPermission() !== 'granted') throw new Error('Enable Screen & System Audio Recording for Closed Cluely in System Settings, then quit and reopen it. Open Settings in the overlay for a shortcut.');
+    if (platform.mac && screenPermission() !== 'granted') throw screenPermissionError();
     const source = sources.find(source => source.display_id === String(display.id));
     if (!source) throw new Error('Could not capture this display. Check screen-recording permission or upload an image instead.');
     return addImage(source.thumbnail, `${display.label || 'Screen'} screenshot`);
@@ -1052,62 +1058,18 @@ function registerIPC() {
   });
 }
 async function screenshotToComposer() {
-    try { if (draftImageIds.size >= MAX_IMAGES) throw new Error(`Attach up to ${MAX_IMAGES} images per question. Remove one before taking another screenshot.`); const image = await capture(); showOverlay(!platform.mac); emit({ type: 'attach', image }); }
-    catch (error) { screenshotFailed(error); }
+  try {
+    if (draftImageIds.size >= MAX_IMAGES) throw new Error(`Attach up to ${MAX_IMAGES} images per question. Remove one before taking another screenshot.`);
+    const image = await capture();
+    showOverlay(!platform.mac);
+    emit({ type: 'attach', image });
+  } catch (error) { screenshotFailed(error); }
 }
 // Without Screen Recording a screenshot cannot work, so the notice comes with
 // the right Settings page instead of leaving the user to find it.
 function screenshotFailed(error) {
   showOverlay(false); emit({ type: 'notice', text: error.message });
   if (!testMode && ['denied', 'restricted'].includes(screenPermission())) void openScreenSettings().catch(() => {});
-}
-// F8: captures the screen and copies it to the clipboard only. Nothing is
-// attached; F9 (or any paste) adds it to the question when wanted.
-async function screenshotToClipboard() {
-  try {
-    const shot = await capture();
-    const stored = images.get(shot.id);
-    if (!stored) throw new Error('The screenshot could not be copied. Try again.');
-    const png = nativeImage.createFromBuffer(Buffer.from(stored.data, 'base64')).toPNG();
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
-    images.delete(shot.id);
-    emit({ type: 'notice', text: 'Screenshot copied. Press F9 to paste it into your question.' });
-  } catch (error) { screenshotFailed(error); }
-}
-// Pastes whatever is on the clipboard into the question box: an image becomes
-// an attachment, text is inserted at the cursor.
-async function pasteFromClipboard() {
-  try {
-    const native = await clipboardImage();
-    if (native) {
-      if (draftImageIds.size >= MAX_IMAGES) throw new Error(`Attach up to ${MAX_IMAGES} images per question. Remove one before pasting another.`);
-      const image = addImage(native, 'Clipboard image');
-      showOverlay(true); emit({ type: 'attach', image }); return;
-    }
-    const text = await clipboard.readText();
-    if (!text) throw new Error('The clipboard has no text or image to paste. Press F8 to take a screenshot first.');
-    showOverlay(true); emit({ type: 'paste-text', text: text.slice(0, 12000) });
-  } catch (error) { showOverlay(false); emit({ type: 'notice', text: error.message }); }
-}
-// An image file copied in Finder is read from disk; any other file is refused
-// rather than pasted as its path. Web links on the clipboard stay ordinary text.
-async function clipboardImage() {
-  for (const item of await clipboard.read()) {
-    const mime = item.types.find(type => ['image/png', 'image/jpeg'].includes(type));
-    if (mime) {
-      const blob = await item.getType(mime);
-      if (blob.size > MAX_CLIPBOARD_IMAGE_BYTES) throw new Error('The clipboard image is too large. Please crop it first.');
-      return nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()));
-    }
-    if (!item.types.includes('text/uri-list')) continue;
-    const link = (await (await item.getType('text/uri-list')).text()).split(/\r?\n/).find(Boolean) || '';
-    if (!link.startsWith('file:')) continue;
-    const file = fileURLToPath(link);
-    if (!/\.(png|jpe?g)$/i.test(file)) throw new Error('The clipboard has a file, not an image. Copy a PNG or JPEG, or press F8 to take a screenshot.');
-    const bytes = fs.readFileSync(file); inspectImage(bytes);
-    return nativeImage.createFromBuffer(bytes);
-  }
-  return null;
 }
 function registerShortcuts() {
   const commands = [
@@ -1116,9 +1078,9 @@ function registerShortcuts() {
     ['CommandOrControl+Alt+S', 'Screenshot', screenshotToComposer],
     ['F6', 'Screenshot and attach (F6)', screenshotToComposer],
     ['F7', 'Show / hide (F7)', toggleVisibility],
-    ['F8', 'Screenshot (F8)', screenshotToClipboard],
-    ['F9', 'Paste (F9)', pasteFromClipboard],
-    ['CommandOrControl+Alt+L', 'Listen', () => { showOverlay(false); emit({ type: 'toggle-listen' }); }],
+    ['F8', 'Screenshot and attach (F8)', screenshotToComposer],
+    ['F9', 'Listen (F9)', toggleOverlayListening],
+    ['CommandOrControl+Alt+L', 'Listen', toggleOverlayListening],
     ['CommandOrControl+Alt+Enter', 'Respond', () => { showOverlay(false); void respondToMeeting().catch(error => emit({ type: 'notice', text: error.message })); }]
   ];
   for (const [accelerator, label, action] of commands) {
@@ -1127,6 +1089,7 @@ function registerShortcuts() {
     shortcuts.push({ accelerator, label, registered, display: shortcutLabel(accelerator) });
     if (!registered) warn(`${label} shortcut is unavailable because another app may be using it. Use the tray or overlay buttons.`);
   }
+  return commands;
 }
 
 async function initialize() {
@@ -1208,7 +1171,8 @@ async function initialize() {
   tray.setToolTip(`Closed Cluely — ${shortcutLabel('CommandOrControl+Alt+Space')}`);
   if (!platform.mac) tray.on('click', () => showOverlay(true));
   updateTray();
-  registerIPC(); registerShortcuts();
+  registerIPC();
+  const shortcutCommands = registerShortcuts();
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => { fitWindow(); syncState(); });
   powerMonitor.on('resume', () => { applyWindowMode(); fitWindow(); syncState(); });
   powerMonitor.on('suspend', () => { active?.controller.abort(); });
@@ -1229,7 +1193,8 @@ async function initialize() {
     }).catch(() => { log('codex-restore-unavailable'); });
   }
   if (testMode) {
-    await require(interruptionTestMode ? '../tests/interruption-electron' : '../tests/smoke-electron').run({ app, getWindow: () => win, store, currentState, ask, saveSettings, refreshModels, importImage, capture, screenshotToClipboard, pasteFromClipboard, images, showOverlay, hideOverlay, togglePassThrough, toggleCompact, requestQuit, changeConversation,
+    await require(interruptionTestMode ? '../tests/interruption-electron' : '../tests/smoke-electron').run({ app, getWindow: () => win, store, currentState, ask, saveSettings, refreshModels, importImage, capture, images, showOverlay, hideOverlay, togglePassThrough, toggleCompact, requestQuit, changeConversation,
+      runShortcut: accelerator => shortcutCommands.find(([key]) => key === accelerator)[2](),
       getListener: () => listener, startListening, stopListening, saveListenSettings, saveMeetingContext, addContextFiles, respondToMeeting, setSttFunction: fn => { sttFunction = fn; }, setMicrophonePermissionFunction: fn => { microphonePermissionFunction = fn; },
       setModelLister: fn => { const previous = modelLister; modelLister = fn; return previous; },
       setChatGPTController: controller => { const previous = chatgpt; chatgpt = controller; chatgptSessionEpoch++; loadChatGPTProfile(true); syncState(); return previous; },

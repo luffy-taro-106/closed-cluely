@@ -9,6 +9,8 @@ let deletingChatId = null;
 const question = $('question');
 const messageContainer = $('messages');
 const content = $('content');
+const keyboardScrollStep = 96;
+let keyboardScrollTarget = null;
 let selectedDisplay = sessionStorage.getItem('display') || '';
 let backdropFrame = 0;
 let chatgptActionPending = false, chatgptSigningIn = false, chatgptActionError = '', signingOutProfile = null, settingsSaving = false;
@@ -72,7 +74,17 @@ function notify(text) {
 }
 function guard(fn) { return async (...args) => { try { return await fn(...args); } catch (error) { notify(error.message); } }; }
 function icon(name) { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); const use = document.createElementNS(svg.namespaceURI, 'use'); use.setAttribute('href', `#${name}`); svg.append(use); return svg; }
-function scrollToLatest(force = false) { if (autoScroll || force) { content.scrollTop = content.scrollHeight; $('jumpButton').hidden = true; } else $('jumpButton').hidden = false; }
+function scrollToLatest(force = false) {
+  if (autoScroll || force) {
+    keyboardScrollTarget = null;
+    content.scrollTop = content.scrollHeight;
+    $('jumpButton').hidden = true;
+  } else $('jumpButton').hidden = false;
+}
+function updateScrollFollow() {
+  autoScroll = keyboardScrollTarget === null && content.scrollHeight - content.scrollTop - content.clientHeight < 65;
+  $('jumpButton').hidden = autoScroll || !(state?.history.length || state?.active);
+}
 function richText(element, text) {
   element.innerHTML = DOMPurify.sanitize(window.answerMarkdown.parse(text), {
     FORBID_TAGS: ['img', 'svg', 'style', 'input', 'button', 'form', 'iframe', 'video', 'audio'],
@@ -290,7 +302,7 @@ function applyState(value) {
   $('screenPermission').hidden = !state.platform.mac;
   $('screenPermissionText').textContent = state.screenPermission === 'granted'
     ? 'Screen Recording permission is enabled. Screenshots are previewed before sending.'
-    : 'To take screenshots, allow Closed Cluely in Privacy & Security → Screen & System Audio Recording, then quit and reopen the app. Uploading and pasting images work without this permission.';
+    : 'Allow Closed Cluely in Privacy & Security → Screen & System Audio Recording. If it is already enabled after an update, remove the old entry and add /Applications/Closed Cluely.app again. Then quit and reopen it.';
   Object.assign(models, state.settings.models);
   document.body.classList.toggle('compact', state.settings.compact);
   document.body.classList.toggle('pass-through', state.passThrough);
@@ -518,14 +530,6 @@ api.onEvent(event => {
     void loadAttachments(() => event.image).catch(error => notify(error.message));
     if (state?.settings.compact) void call('compact').catch(error => notify(error.message));
   }
-  else if (event.type === 'paste-text') {
-    if (!$('settingsDialog').open && !state?.settings.compact) {
-      const start = question.selectionStart ?? question.value.length, end = question.selectionEnd ?? start;
-      question.value = (question.value.slice(0, start) + event.text + question.value.slice(end)).slice(0, question.maxLength);
-      const cursor = Math.min(start + event.text.length, question.value.length); question.setSelectionRange(cursor, cursor);
-      question.dispatchEvent(new Event('input')); focusQuestion();
-    } else notify('Open the question box to paste text.');
-  }
   else if (event.type === 'notice') notify(event.text);
   else if (event.type === 'open-settings') openSettings();
   else if (event.type === 'focus-input') focusQuestion();
@@ -640,7 +644,8 @@ $('clearButton').addEventListener('click', () => { $('clearDialog').showModal();
 $('cancelClear').addEventListener('click', () => $('clearDialog').close());
 $('confirmClear').addEventListener('click', guard(async () => { await call('clear'); await setAttachments([]); $('clearDialog').close(); $('settingsDialog').close(); notify('Conversation cleared.'); }));
 $('quitButton').addEventListener('click', guard(() => call('quit')));
-content.addEventListener('scroll', () => { scheduleBackdrop(); autoScroll = content.scrollHeight - content.scrollTop - content.clientHeight < 65; $('jumpButton').hidden = autoScroll || !(state?.history.length || state?.active); });
+content.addEventListener('scroll', () => { scheduleBackdrop(); updateScrollFollow(); });
+content.addEventListener('scrollend', () => { keyboardScrollTarget = null; updateScrollFollow(); });
 $('jumpButton').addEventListener('click', () => { autoScroll = true; scrollToLatest(true); });
 
 async function attachFile(file) {
@@ -678,7 +683,31 @@ document.addEventListener('drop', guard(async event => { event.preventDefault();
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) bar.addEventListener(type, end);
   window.addEventListener('blur', end);
 })();
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && !document.querySelector('dialog[open]')) void call('hide').catch(error => notify(error.message)); });
+
+document.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]')) return;
+  if (event.key === 'Escape') {
+    void call('hide').catch(error => notify(error.message));
+    return;
+  }
+  if (event.defaultPrevented || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  if (document.activeElement?.closest('select, [role="combobox"]')) return;
+  if (!content.clientHeight || content.scrollHeight <= content.clientHeight) return;
+  event.preventDefault();
+  const direction = event.key === 'ArrowUp' ? -1 : 1;
+  const top = content.scrollTop;
+  const max = content.scrollHeight - content.clientHeight;
+  const remaining = direction * ((keyboardScrollTarget ?? top) - top);
+  // Keep key repeats moving without building up a long queue after release.
+  const distance = keyboardScrollStep + Math.min(keyboardScrollStep, Math.max(0, remaining));
+  const target = Math.max(0, Math.min(max, top + direction * distance));
+  if (target === (keyboardScrollTarget ?? top)) return;
+  keyboardScrollTarget = target;
+  autoScroll = false;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  content.scrollTo({ top: target, behavior: reduceMotion ? 'instant' : 'smooth' });
+});
 window.addEventListener('error', () => notify('A display error occurred. Reopen the overlay from the tray.'));
 window.addEventListener('unhandledrejection', () => notify('An action could not finish. Please try again.'));
 question.value = sessionStorage.getItem('draft') || ''; resizeQuestion();

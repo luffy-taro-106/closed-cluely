@@ -2,7 +2,7 @@
 
 ## How recording works
 
-Closed Cluely records **one audio input**, only between **Start** and **Stop** (⌘⌥L / Ctrl+Alt+L):
+Closed Cluely records **one audio input**, only between **Start** and **Stop** (F9, ⌘⌥L, or Ctrl+Alt+L):
 
 1. Press **Start** when the other person begins talking. Completed speech segments are transcribed in the background while recording continues, using the same selected model.
 2. Press **Stop** when they finish. The final partial audio frame is flushed and the remaining transcription finishes in order.

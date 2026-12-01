@@ -8,6 +8,7 @@ const { BrowserWindow } = require('electron');
 exports.run = async ({ runtime, js, until, test }) => {
   const win = runtime.getWindow();
   const original = structuredClone(runtime.currentState().settings);
+  const originalBounds = win.getBounds();
   const browser = new BrowserWindow({ show: false, width: 500, height: 350, webPreferences: { sandbox: true } });
   async function click(selector) {
     const point = await js(`(()=>{const element=document.querySelector(${JSON.stringify(selector)});if(!element)throw Error('Missing dropdown test target');element.scrollIntoView({block:'nearest'});const rect=element.getBoundingClientRect();if(!rect.width||!rect.height)throw Error('Dropdown target is not visible');return{x:Math.round(rect.left+rect.width/2),y:Math.round(rect.top+rect.height/2)}})()`);
@@ -56,6 +57,8 @@ exports.run = async ({ runtime, js, until, test }) => {
       await js('document.getElementById("quickModel").disabled=false;window.overlaySelects.refresh();window.overlaySelects.close()');
     });
     await test('one speech model list covers every provider and scrolls with the mouse wheel', async () => {
+      // Use a short viewport so the menu is constrained even on a tall display.
+      win.setBounds({ ...originalBounds, height: 460 });
       await click('#listenSettingsButton');
       await until(async () => await js('document.getElementById("listenDialog").open'));
       const labels = await js('[...document.getElementById("lsModel").options].map(option=>option.textContent)');
@@ -87,6 +90,7 @@ exports.run = async ({ runtime, js, until, test }) => {
     });
   } finally {
     await js('window.overlaySelects.close();for(const dialog of document.querySelectorAll("dialog[open]"))dialog.close()');
+    win.setBounds(originalBounds);
     await runtime.saveSettings(original);
     runtime.hideOverlay(); browser.destroy();
   }

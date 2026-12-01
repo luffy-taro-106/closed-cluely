@@ -4,6 +4,12 @@ A private meeting assistant for macOS and Windows. It listens to the meeting, sh
 
 Closed Cluely is built from OpenCluely Overlay 2.5.1. It keeps every OpenCluely feature except quit protection and automatic reopening, which were removed. Quitting Closed Cluely simply quits.
 
+## Current Mac-tested build
+
+**F7** shows or hides the overlay, **F8** attaches a screenshot to the question, and **F9** starts or stops recording. Press **Shift+↑** or **Shift+↓** in the overlay to scroll smoothly through answers. Equations render alongside Markdown in streamed and saved answers.
+
+[Build and install on macOS](docs/MACOS.md#install-from-source) · [Set up AirPods and BlackHole](docs/MACOS.md#meeting-audio-with-headphones)
+
 ## What it does
 
 - **Start / Stop recording.** Press **Start** when the other person begins talking and **Stop** when they finish. Completed speech is transcribed while you record. Stop flushes the final audio and suggests a reply when the transcript is complete.
@@ -37,7 +43,7 @@ Always check your meeting app's sharing preview.
 1. [Install or build Closed Cluely](docs/MACOS.md#install-from-source), then open it. In **Settings**, connect an AI provider.
 2. In **Recording settings**, choose **On this device · NVIDIA Parakeet TDT 0.6B v2** as the model, click **Download** next to it (about 460 MB, once), then save. Any other provider or model also works. Use the default microphone for in-room audio. For a call with headphones, [route the meeting audio through BlackHole](docs/MACOS.md#meeting-audio-with-headphones).
 3. Click **＋ New chat** and add notes or files for the meeting, or skip.
-4. When the other person starts talking, press **Start** (⌘⌥L). Press **Stop** when they finish. macOS asks for Microphone permission the first time.
+4. When the other person starts talking, press **Start** or **F9**. Press **Stop** or **F9** again when they finish. macOS asks for Microphone permission the first time.
 
 Full setup, including Windows: [docs/LISTENING.md](docs/LISTENING.md).
 
@@ -46,11 +52,11 @@ Full setup, including Windows: [docs/LISTENING.md](docs/LISTENING.md).
 | Action | Mac | Windows |
 | --- | --- | --- |
 | Show / hide | ⌘⌥Space or F7 | Ctrl+Alt+Space or F7 |
-| Start / stop recording | ⌘⌥L | Ctrl+Alt+L |
+| Start / stop recording | ⌘⌥L or F9 | Ctrl+Alt+L or F9 |
 | Suggest a response to the last recording | ⌘⌥Return | Ctrl+Alt+Enter |
 | Click-through | ⌘⌥I | Ctrl+Alt+I |
-| Screenshot to question | ⌘⌥S or F6 | Ctrl+Alt+S or F6 |
-| Screenshot to clipboard / paste | F8 / F9 | F8 / F9 |
+| Screenshot to question | ⌘⌥S, F6, or F8 | Ctrl+Alt+S, F6, or F8 |
+| Scroll conversation while focused | Shift+↑ or Shift+↓ | Shift+↑ or Shift+↓ |
 
 ## Privacy
 
