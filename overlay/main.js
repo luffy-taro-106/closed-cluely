@@ -99,7 +99,7 @@ function currentState() {
     codex: codex?.publicState() || { connected: false, busy: false, signingIn: false, error: '' },
     modelCatalog, modelStatus,
     archivedChats: archivedChats.map(({ id, title, updatedAt }) => ({ id, title, updatedAt })),
-    secureStorage: store.available(), warnings, shortcuts, platform,
+    secureStorage: store.available(), warnings, shortcuts, platform, trayIcon: !!tray && !tray.isDestroyed(),
     captureProtectionActive: !!win && !win.isDestroyed() && win.isContentProtected(),
     screenPermission: screenPermission(),
     startupAvailable: canStartAtLogin(), startupStatus: loginState().status || '',
@@ -1165,14 +1165,19 @@ async function initialize() {
   // The renderer uses only packaged files and data-URL image previews. AI networking stays in main.
   overlaySession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !['file:', 'data:', 'devtools:'].some(prefix => details.url.startsWith(prefix)) }));
   createWindow();
-  const trayImage = nativeImage.createFromPath(path.join(__dirname, 'assets', platform.mac ? 'trayTemplate.png' : 'tray.png'));
-  if (platform.mac) trayImage.setTemplateImage(true);
-  tray = new Tray(trayImage);
-  tray.setToolTip(`Closed Cluely — ${shortcutLabel('CommandOrControl+Alt+Space')}`);
-  if (!platform.mac) tray.on('click', () => showOverlay(true));
-  updateTray();
   registerIPC();
   const shortcutCommands = registerShortcuts();
+  // On a Mac the app shows nothing in the menu bar: ⌘⌥Space or F7 shows and
+  // hides it, opening the app again shows it, and Settings has Quit. The icon
+  // only appears if neither show/hide shortcut could be registered.
+  if (!platform.mac || !shortcuts.some(item => item.registered && item.label.startsWith('Show / hide'))) {
+    const trayImage = nativeImage.createFromPath(path.join(__dirname, 'assets', platform.mac ? 'trayTemplate.png' : 'tray.png'));
+    if (platform.mac) trayImage.setTemplateImage(true);
+    tray = new Tray(trayImage);
+    tray.setToolTip(`Closed Cluely — ${shortcutLabel('CommandOrControl+Alt+Space')}`);
+    if (!platform.mac) tray.on('click', () => showOverlay(true));
+    updateTray();
+  }
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => { fitWindow(); syncState(); });
   powerMonitor.on('resume', () => { applyWindowMode(); fitWindow(); syncState(); });
   powerMonitor.on('suspend', () => { active?.controller.abort(); });

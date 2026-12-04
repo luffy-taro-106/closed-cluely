@@ -13,7 +13,7 @@ npm run pack:mac
 
 On Apple silicon, the bundle is at `dist/mac-arm64/Closed Cluely.app`. Use `npm run build:mac` for an Apple silicon DMG or `npm run build:mac:all` to also build for Intel. The first build downloads Electron. If signing reports Finder metadata or a resource fork, build from a checkout outside synced folders.
 
-Move **Closed Cluely.app** to Applications and open it. Use its menu bar icon, **F7**, or **⌘⌥Space** to show the overlay. To update, quit Closed Cluely and replace the app bundle in Applications. The existing profile lives in Application Support.
+Move **Closed Cluely.app** to Applications and open it. It shows no menu bar or Dock icon. Use **F7** or **⌘⌥Space** to show or hide the overlay, or open the app again. Quit from **Settings**. A menu bar icon appears only if both shortcuts are taken by another app. To update, quit Closed Cluely and replace the app bundle in Applications. The existing profile lives in Application Support.
 
 Local builds use ad hoc signing or your local signing identity. If macOS blocks a build you trust, check **System Settings → Privacy & Security** for **Open Anyway**.
 
@@ -49,7 +49,7 @@ Check the sharing preview in your meeting app.
 
 ## Quitting and startup
 
-Closed Cluely has no quit protection and no automatic reopening. **Quit Closed Cluely**, ⌘Q, Force Quit and logout all end it normally, and nothing relaunches it. The **Start in menu bar when I sign in** login item stays an opt-in setting.
+Closed Cluely has no quit protection and no automatic reopening. **Quit Closed Cluely**, ⌘Q, Force Quit and logout all end it normally, and nothing relaunches it. The **Start hidden when I sign in** login item stays an opt-in setting.
 
 ## Saved data
 

@@ -307,6 +307,12 @@ exports.run = async runtime => {
       assert.equal(win.isVisibleOnAllWorkspaces(), true);
       assert.equal(win.isContentProtected(), true);
       assert.equal(runtime.currentState().platform.trayName, 'menu bar');
+      // No menu-bar icon while a show/hide shortcut works.
+      if (runtime.currentState().shortcuts.some(item => item.registered && item.label.startsWith('Show / hide'))) {
+        assert.equal(runtime.currentState().trayIcon, false);
+        assert.equal(await js('document.getElementById("footerStatus").textContent'), 'Runs in the background');
+        assert.equal(await js('document.getElementById("hideButton").getAttribute("aria-label")'), 'Hide (keeps running)');
+      }
       const listed = runtime.currentState().shortcuts;
       assert.ok(listed.filter(item => item.accelerator.includes('Alt')).every(item => item.display.startsWith('⌘+⌥+')));
       assert.deepEqual(listed.filter(item => /^F\d+$/.test(item.accelerator)).map(item => item.display), ['F6', 'F7', 'F8', 'F9']);

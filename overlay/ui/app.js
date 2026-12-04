@@ -178,7 +178,7 @@ function updateControls() {
   $('removeImages').disabled = importing || sending;
   document.querySelectorAll('.remove-image').forEach(button => { button.disabled = importing || sending; });
   $('requestStatus').hidden = !busy;
-  $('footerStatus').textContent = busy ? 'Answering your question' : state?.listening?.listening ? 'Listening' : state?.passThrough ? 'Click-through enabled' : `Runs in your ${state?.platform.trayName || 'tray'}`;
+  $('footerStatus').textContent = busy ? 'Answering your question' : state?.listening?.listening ? 'Listening' : state?.passThrough ? 'Click-through enabled' : (state?.trayIcon === false ? 'Runs in the background' : `Runs in your ${state?.platform.trayName || 'tray'}`);
   renderChatGPTConnection();
 }
 function renderChatGPTConnection() {
@@ -293,8 +293,9 @@ function applyState(value) {
     document.querySelectorAll('[data-shortcut]').forEach(element => { if (element.dataset.shortcut === shortcut.label) element.textContent = shortcut.display; });
   }
   const shortcut = label => state.shortcuts.find(item => item.label === label)?.display || '';
-  $('hideButton').title = `Hide to ${state.platform.trayName} · ${shortcut('Show / hide')}`;
-  $('hideButton').setAttribute('aria-label', `Hide to ${state.platform.trayName}`);
+  const hideLabel = state.trayIcon ? `Hide to ${state.platform.trayName}` : 'Hide (keeps running)';
+  $('hideButton').title = `${hideLabel} · ${shortcut('Show / hide')}`;
+  $('hideButton').setAttribute('aria-label', hideLabel);
   $('captureButton').title = `Capture selected display · ${shortcut('Screenshot')}`;
   $('passButton').title = `Click-through · ${shortcut('Click-through')}`;
   $('captureNote').textContent = state.platform.captureNote;
@@ -496,7 +497,7 @@ function openSettings() {
   $('hideFromCapture').checked = state.settings.hideFromCapture;
   $('launchAtLogin').disabled = !state.startupAvailable;
   $('launchAtLogin').parentElement.title = state.startupAvailable ? '' : state.platform.startupHint;
-  $('launchAtLogin').nextElementSibling.textContent = `Start in ${state.platform.trayName} when I sign in`;
+  $('launchAtLogin').nextElementSibling.textContent = state.trayIcon ? `Start in ${state.platform.trayName} when I sign in` : 'Start hidden when I sign in';
   $('displaySelect').replaceChildren(new Option('Display under the pointer', ''));
   for (const display of state.displays) $('displaySelect').append(new Option(`${display.name}${display.primary ? ' (primary)' : ''}`, display.id));
   if (selectedDisplay && !state.displays.some(display => display.id === selectedDisplay)) selectedDisplay = '';
